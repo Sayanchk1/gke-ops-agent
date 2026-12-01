@@ -1,0 +1,4 @@
+mcp>=2.3,<3        # MCP Python SDK (brings httpx2, starlette, uvicorn, pyjwt)
+pyjwt>=2.8
+uvicorn>=0.30
+zstandard>=0.22    # optional: read zstd-compressed Spark event logs
