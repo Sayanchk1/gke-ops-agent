@@ -1,0 +1,181 @@
+# Web UI: oauth2-proxy (Keycloak login) + the app, in one pod.
+# The app listens on 127.0.0.1:8000, so the only way in is through oauth2-proxy,
+# which sets X-Forwarded-Preferred-Username/Email/Groups after login.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+  annotations:
+    # Only needed when LLM_PROVIDER=vertex (Claude on Vertex AI): grant this
+    # Google SA roles/aiplatform.user.
+    iam.gke.io/gcp-service-account: gke-ops-web@PROJECT.iam.gserviceaccount.com
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gke-ops-web-config
+  namespace: gke-ops
+data:
+  APP_TITLE: "GKE Job Assistant"
+  MCP_URL: "http://gke-ops-mcp.gke-ops.svc.cluster.local:8080/mcp"
+  WATCHED_NAMESPACES: "team-a,team-b,team-c"
+  USER_HEADER: "X-Forwarded-Preferred-Username"
+  # Keycloak username -> SA user id (first capture group). Default strips @domain.
+  USERID_REGEX: "^([^@]+)"
+  # LLM: "anthropic" (uses ANTHROPIC_API_KEY) or "vertex" (Workload Identity).
+  LLM_PROVIDER: "anthropic"
+  LLM_MODEL: "claude-sonnet-5-5"
+  VERTEX_PROJECT: "PROJECT"
+  VERTEX_REGION: "global"
+  CHATS_PER_MINUTE: "10"
+  MAX_TOOL_ROUNDS: "12"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+  labels: {app: gke-ops-web}
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: gke-ops-web}
+  template:
+    metadata:
+      labels: {app: gke-ops-web}
+    spec:
+      serviceAccountName: gke-ops-web
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: oauth2-proxy
+          image: quay.io/oauth2-proxy/oauth2-proxy:v7.7.1
+          args:
+            - --provider=keycloak-oidc
+            - --oidc-issuer-url=https://KEYCLOAK_HOST/realms/REALM
+            - --redirect-url=https://gke-assistant.example.com/oauth2/callback
+            - --upstream=http://127.0.0.1:8000
+            - --http-address=0.0.0.0:4180
+            - --email-domain=*
+            - --pass-user-headers=true
+            - --reverse-proxy=true
+            - --cookie-secure=true
+            - --cookie-samesite=lax
+            - --skip-provider-button=true
+            - --code-challenge-method=S256
+            - --skip-auth-route=^/healthz$
+            # Optional: only members of this Keycloak group may sign in.
+            # - --allowed-group=/data-platform-users
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: gke-ops-web-secrets, key: OAUTH2_PROXY_CLIENT_ID}}
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: gke-ops-web-secrets, key: OAUTH2_PROXY_CLIENT_SECRET}}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: {secretKeyRef: {name: gke-ops-web-secrets, key: OAUTH2_PROXY_COOKIE_SECRET}}
+          ports:
+            - {name: http, containerPort: 4180}
+          readinessProbe:
+            httpGet: {path: /ping, port: http}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+        - name: web
+          image: REGION-docker.pkg.dev/PROJECT/REPO/gke-ops-web:1.0.0
+          envFrom:
+            - configMapRef: {name: gke-ops-web-config}
+          env:
+            - {name: HOST, value: "127.0.0.1"}
+            - {name: PORT, value: "8000"}
+            - name: MCP_AUTH_SECRET
+              valueFrom: {secretKeyRef: {name: gke-ops-shared, key: MCP_AUTH_SECRET}}
+            - name: ANTHROPIC_API_KEY
+              valueFrom: {secretKeyRef: {name: gke-ops-web-secrets, key: ANTHROPIC_API_KEY, optional: true}}
+          readinessProbe:
+            exec: {command: ["python", "-c", "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8000/healthz')"]}
+            periodSeconds: 15
+          resources:
+            requests: {cpu: 200m, memory: 256Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+  annotations:
+    cloud.google.com/backend-config: '{"default": "gke-ops-web"}'
+spec:
+  selector: {app: gke-ops-web}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# Long-running chat streams: raise the load balancer timeout.
+apiVersion: cloud.google.com/v1
+kind: BackendConfig
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+spec:
+  timeoutSec: 300
+  healthCheck:
+    requestPath: /ping
+    port: 4180
+---
+apiVersion: networking.gke.io/v1
+kind: ManagedCertificate
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+spec:
+  domains: [gke-assistant.example.com]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+  annotations:
+    kubernetes.io/ingress.class: gce   # or gce-internal for an internal-only UI
+    networking.gke.io/managed-certificates: gke-ops-web
+    kubernetes.io/ingress.allow-http: "false"
+spec:
+  defaultBackend:
+    service:
+      name: gke-ops-web
+      port: {number: 80}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: gke-ops-web}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gke-ops-web
+  namespace: gke-ops
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: gke-ops-web}
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
