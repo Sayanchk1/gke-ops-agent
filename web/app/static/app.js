@@ -173,7 +173,7 @@
     if (!state.ns) return;
     for (const id of ["capacity", "usage", "cronjobs", "pods"]) $(id).replaceChildren(el("div", { class: "skeleton" }), el("div", { class: "skeleton" }));
     try {
-      const d = await api("/api/overview?namespace=" + encodeURIComponent(state.ns));
+      const d = await api("api/overview?namespace=" + encodeURIComponent(state.ns));
       banner("");
       renderCapacity(d.capacity || {});
       renderUsage(d.usage);
@@ -219,7 +219,7 @@
     let answer = "";
 
     try {
-      const resp = await fetch("/api/chat", {
+      const resp = await fetch("api/chat", {
         method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ messages: state.history.slice(0, -1).concat([{ role: "user", content: text }]), attachments, namespace: state.ns }),
       });
@@ -342,7 +342,7 @@
     $("ns-select").addEventListener("change", (e) => { state.ns = e.target.value; store.set("gkeops.ns", state.ns); loadOverview(); });
 
     try {
-      state.me = await api("/api/me");
+      state.me = await api("api/me");
     } catch (e) {
       banner(e.message);
       for (const id of ["capacity", "usage", "cronjobs", "pods"]) $(id).replaceChildren(el("p", { class: "muted" }, "Unavailable"));

@@ -75,6 +75,19 @@ Web settings: `LLM_PROVIDER` (`anthropic` or `vertex`), `LLM_MODEL`, `USERID_REG
 
 **Spark event logs:** plain or zstd-compressed (`spark.eventLog.compression.codec=zstd`); rolling logs (`eventlog_v2_*`) are supported. lz4/snappy are not supported, so switch to zstd or `spark.eventLog.compress=false`.
 
+## Try it inside your JupyterHub notebook
+
+You need only `mcp_server/`, `web/` and `dev/jupyterhub/run.sh` (clone the repo into your Jupyter home). Python 3.11+ and `jupyter-server-proxy` are required.
+
+```bash
+cd gke-ops-agent
+export WATCHED_NAMESPACES=team-a,team-b        # namespaces your jobs run in
+export ANTHROPIC_API_KEY=sk-ant-...             # optional: only the chat needs it
+bash dev/jupyterhub/run.sh start                # installs packages, starts both servers
+```
+
+Then open `https://<your-jupyterhub>/user/<you>/proxy/8000/` (with the trailing slash). In this mode the MCP server uses the notebook pod's own service-account token, without impersonation and without Keycloak. `run.sh status`, `run.sh logs` and `run.sh stop` manage it.
+
 ## Run locally / test
 
 ```bash
@@ -104,4 +117,5 @@ web/app/
   static/       dashboard + chat (no external CDN)
 deploy/         manifests + RBAC generator
 tests/          fakes, unit and e2e tests, local demo
+dev/jupyterhub/ start script for testing inside a notebook pod
 ```
