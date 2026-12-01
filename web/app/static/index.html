@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GKE Job Assistant</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%23155e75'/><path d='M9 21l5-10 4 7 2-3 3 6' stroke='white' stroke-width='2.4' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M9 21l5-10 4 7 2-3 3 6"/></svg>
+      </span>
+      <span id="app-title">GKE Job Assistant</span>
+    </div>
+    <div class="controls">
+      <label class="ns-picker">Namespace
+        <select id="ns-select" aria-label="Namespace"></select>
+      </label>
+      <button id="refresh" class="ghost" title="Refresh dashboard" aria-label="Refresh">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+      </button>
+      <span class="user" id="user-chip">…</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="dashboard" aria-label="Dashboard">
+      <div id="banner" class="banner" hidden></div>
+
+      <div class="cards">
+        <article class="card" id="capacity-card">
+          <header><h2>Namespace capacity</h2><span class="sub" id="cap-sub"></span></header>
+          <div class="meters" id="capacity"><div class="skeleton"></div><div class="skeleton"></div></div>
+        </article>
+        <article class="card" id="usage-card">
+          <header><h2>My usage</h2><span class="sub">requested vs actual</span></header>
+          <div id="usage"><div class="skeleton"></div><div class="skeleton"></div></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <header><h2>My CronJobs</h2><span class="sub" id="cj-sub"></span></header>
+        <div class="table-wrap" id="cronjobs"><div class="skeleton"></div></div>
+      </article>
+
+      <article class="card">
+        <header><h2>My pods</h2><span class="sub" id="pods-sub"></span></header>
+        <div class="table-wrap" id="pods"><div class="skeleton"></div></div>
+      </article>
+    </section>
+
+    <section class="chat" aria-label="Assistant chat">
+      <header class="chat-head">
+        <h2>Ask about your jobs or code</h2>
+        <button id="new-chat" class="ghost small">New chat</button>
+      </header>
+      <div class="messages" id="messages" aria-live="polite">
+        <div class="empty" id="empty-state">
+          <p>Ask anything about your notebooks, Spark jobs and CronJobs. I check the cluster, logs and Spark event logs as you.</p>
+          <div class="suggestions" id="suggestions"></div>
+        </div>
+      </div>
+      <form class="composer" id="composer">
+        <div class="attachments" id="attachments"></div>
+        <div class="row">
+          <label class="attach ghost" title="Attach code, notebook or log">
+            <input type="file" id="file-input" multiple accept=".py,.ipynb,.sql,.scala,.java,.yaml,.yml,.json,.txt,.log,.conf,.sh,.r,.toml,.cfg,.ini,.md">
+            <svg viewBox="0 0 24 24"><path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/></svg>
+          </label>
+          <textarea id="input" rows="1" placeholder="e.g. Why did my nightly-etl CronJob fail last night?"></textarea>
+          <button type="submit" id="send" class="primary" aria-label="Send">
+            <svg viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+          </button>
+        </div>
+        <p class="hint">Enter to send · Shift+Enter for a new line · paste or attach code to have it reviewed</p>
+      </form>
+    </section>
+  </main>
+
+  <script src="/static/markdown.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>
